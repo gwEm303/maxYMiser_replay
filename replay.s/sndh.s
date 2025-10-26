@@ -3,6 +3,8 @@
                 opt         p=68040                 ;we have some 030 and 040 instructions for compatability purposes
 
 
+CHANNEL_MUTING  equ         1                       ;add global channel mute flags to dynamically control muting from the host (see channel1mute through channel3mute)
+
 ;..................................................................................
                 IFNE    BUILD_BIN
 HALF_MEG        equ         0
@@ -151,6 +153,12 @@ sndhtime:       dc.w        0                       ;track time in seconds 0=inf
                 ENDC
 
 demozyncroniser ds.b        1                       ; +$18 (binary replayer)
+                
+                IFNE        CHANNEL_MUTING
+channel1mute    ds.b        1                       ; +$19 (channel 1 mute flag)
+channel2mute    ds.b        1                       ; +$1A (channel 2 mute flag)
+channel3mute    ds.b        1                       ; +$1B (channel 3 mute flag)
+                ENDC
                 even
 
 ;..................................................................................
@@ -335,6 +343,11 @@ playnow:        movem.l     d0-d1/a0-a1,-(sp)
 
                 lea         demozyncroniser(pc),a0
                 clr.b       (a0)                    ;clear demo syncroniser
+
+                lea         channel1mute(pc),a0
+                REPT        3
+                clr.b       (a0)+                   ;unmute tracks by default
+                ENDR
 
                 lea         playnow(pc),a0          ;lea trakerdatapoint(pc),a0
                 add.l       #trakerdatapoint-playnow,a0
@@ -3133,6 +3146,11 @@ replayrout:     movem.l     d0-a6,-(sp)
                 move.b      44(a0),d1                       ; track pattern position
                 btst        #0,37(a0)                       ; channel muted?
                 sne         d2
+
+                IFNE        CHANNEL_MUTING
+                move.w      #0,d3                           ; channel
+                ENDC
+
                 bsr         parsetracker                    ; parse Ch A tracker codes
                 addq.b      #1,44(a0)                       ; increase position for next time
                 bra.s       .testparse2
@@ -3149,6 +3167,11 @@ replayrout:     movem.l     d0-a6,-(sp)
                 move.b      45(a0),d1
                 btst        #1,37(a0)                       ; channel muted?
                 sne         d2
+
+                IFNE        CHANNEL_MUTING
+                move.w      #1,d3                           ; channel
+                ENDC
+
                 bsr         parsetracker                    ; parse Ch B tracker codes
                 addq.b      #1,45(a0)                       ; increase position for next time
                 bra.s       .testparse3
@@ -3165,6 +3188,11 @@ replayrout:     movem.l     d0-a6,-(sp)
                 move.b      46(a0),d1
                 btst        #2,37(a0)                       ; channel muted?
                 sne         d2
+
+                IFNE        CHANNEL_MUTING
+                move.w      #2,d3                           ; channel
+                ENDC
+
                 bsr         parsetracker                    ; parse Ch C tracker codes
 .mute3          addq.b      #1,46(a0)                       ; increase position for next time
                 bra.s       .testparse4
@@ -5203,10 +5231,18 @@ parsetracker:   lea         parsetracker(pc),a2             ; a2 points to patte
                                                             ; d0 holds pattern number
                                                             ; d1 holds track pattern position
                                                             ; d2 holds channel mute state
+                                                            ; d3 holds channel index (if CHANNEL_MUTING is 1)
 
                                                             ; length of pattern = 512 bytes
                                                             ; +0 note number              ;+2 volume        ;+4 effect 1 number ;+6 effect 2 number
                                                             ; +1 instrument number        ;+3 effect 1 type ;+5 effect 2 type   ;+7 rle byte
+
+                IFNE        CHANNEL_MUTING
+                lea.l       channel1mute(pc),a1
+                lea.l       (a1,d3.w),a1
+                or.b        (a1),d2                         ; set channel mute state if global channel mute is on
+                ENDC
+
                 cmpi.b      #$F0,d0
                 blo.s       .notspecial
 
